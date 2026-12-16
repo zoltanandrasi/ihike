@@ -50,6 +50,14 @@ struct RouteListView: View {
             }
             // "Open in iHike" from the Files app, AirDrop, Mail, etc.
             .onOpenURL { url in open(url) }
+            .overlay {
+                if store.isImporting {
+                    ProgressView("Importing route…")
+                        .padding(24)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                }
+            }
+            .disabled(store.isImporting)
             .alert("Couldn't import the file", isPresented: showingError) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -64,8 +72,10 @@ struct RouteListView: View {
     }
 
     private func open(_ url: URL) {
-        if let route = store.importGPX(from: url) {
-            path = [route]
+        Task {
+            if let route = await store.importGPX(from: url) {
+                path = [route]
+            }
         }
     }
 }
