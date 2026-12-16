@@ -57,12 +57,16 @@ struct ElevationChartView: View {
                 )
                 .symbolSize(30)
                 .foregroundStyle(Color.brown)
-                .annotation(position: labelPosition(for: marker), spacing: 2,
+                .annotation(position: labelPosition(for: marker), spacing: 6,
                             overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                    // A faint backdrop keeps the name readable where the route line crosses it.
                     Text(marker.name)
                         .font(.system(size: 9, weight: .medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .padding(.horizontal, 2)
+                        .background(Color(uiColor: .systemBackground).opacity(0.75),
+                                    in: RoundedRectangle(cornerRadius: 3))
                 }
             }
 
