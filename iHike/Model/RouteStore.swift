@@ -27,19 +27,24 @@ struct LoadedRoute {
     }
 }
 
-/// Keeps imported GPX files in Documents/Routes. The folder is also visible in
-/// the Files app under "On My iPhone › iHike".
+/// Keeps imported GPX files in Application Support/Routes.
+///
+/// The routes are deliberately not in Documents: an app's Documents folder shows
+/// up in the Files app, and the file picker then opens in that (iHike) folder
+/// instead of where the user's GPX files are.
 @MainActor
 @Observable
 final class RouteStore {
     private(set) var routes: [SavedRoute] = []
+    private(set) var isImporting = false
     var importError: String?
 
     private let directory: URL
 
     init() {
-        directory = URL.documentsDirectory.appending(path: "Routes", directoryHint: .isDirectory)
+        directory = URL.applicationSupportDirectory.appending(path: "Routes", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        Self.moveLegacyRoutes(to: directory)
         reload()
     }
 
@@ -54,16 +59,16 @@ final class RouteStore {
     }
 
     /// Validates the GPX file, copies it into the app and returns the saved route.
-    @discardableResult
-    func importGPX(from source: URL) -> SavedRoute? {
-        let accessing = source.startAccessingSecurityScopedResource()
-        defer { if accessing { source.stopAccessingSecurityScopedResource() } }
+    /// Reading and parsing run off the main thread, because a file in iCloud
+    /// Drive may first have to be downloaded.
+    func importGPX(from source: URL) async -> SavedRoute? {
+        isImporting = true
+        defer { isImporting = false }
+        let directory = directory
         do {
-            let data = try Data(contentsOf: source)
-            let gpx = try GPXParser.parse(data: data)
-            let fileName = source.deletingPathExtension().lastPathComponent
-            let destination = uniqueURL(for: Self.sanitized(gpx.name ?? fileName))
-            try data.write(to: destination, options: .atomic)
+            let destination = try await Task.detached(priority: .userInitiated) {
+                try Self.copyValidGPX(from: source, into: directory)
+            }.value
             reload()
             return SavedRoute(url: destination)
         } catch {
@@ -77,7 +82,42 @@ final class RouteStore {
         reload()
     }
 
-    private func uniqueURL(for baseName: String) -> URL {
+    // MARK: - File handling (runs off the main thread)
+
+    nonisolated private static func copyValidGPX(from source: URL, into directory: URL) throws -> URL {
+        let accessing = source.startAccessingSecurityScopedResource()
+        defer { if accessing { source.stopAccessingSecurityScopedResource() } }
+
+        var data: Data?
+        var coordinationError: NSError?
+        var readError: Error?
+        // Coordinated reading makes iCloud Drive download the file if needed.
+        NSFileCoordinator().coordinate(readingItemAt: source, options: [], error: &coordinationError) { url in
+            do { data = try Data(contentsOf: url) } catch { readError = error }
+        }
+        if let error = coordinationError ?? readError { throw error }
+        guard let data else { throw CocoaError(.fileReadUnknown) }
+
+        let gpx = try GPXParser.parse(data: data)
+        let fileName = source.deletingPathExtension().lastPathComponent
+        let destination = uniqueURL(for: sanitized(gpx.name ?? fileName), in: directory)
+        try data.write(to: destination, options: .atomic)
+        return destination
+    }
+
+    /// Version 0.1 kept routes in Documents/Routes. Move them to the new place once.
+    nonisolated private static func moveLegacyRoutes(to directory: URL) {
+        let fileManager = FileManager.default
+        let legacy = URL.documentsDirectory.appending(path: "Routes", directoryHint: .isDirectory)
+        guard let files = try? fileManager.contentsOfDirectory(at: legacy, includingPropertiesForKeys: nil) else { return }
+        for file in files where file.pathExtension.lowercased() == "gpx" {
+            let name = file.deletingPathExtension().lastPathComponent
+            try? fileManager.moveItem(at: file, to: uniqueURL(for: name, in: directory))
+        }
+        try? fileManager.removeItem(at: legacy)
+    }
+
+    nonisolated private static func uniqueURL(for baseName: String, in directory: URL) -> URL {
         var candidate = directory.appending(path: "\(baseName).gpx")
         var counter = 2
         while FileManager.default.fileExists(atPath: candidate.path(percentEncoded: false)) {
@@ -87,7 +127,7 @@ final class RouteStore {
         return candidate
     }
 
-    private static func sanitized(_ name: String) -> String {
+    nonisolated private static func sanitized(_ name: String) -> String {
         let cleaned = name
             .components(separatedBy: CharacterSet(charactersIn: "/\\:?*\"<>|").union(.newlines))
             .joined(separator: "-")

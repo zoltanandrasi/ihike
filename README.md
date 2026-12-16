@@ -55,7 +55,7 @@ near the route.
 | Path | What's in it |
 | --- | --- |
 | `iHike/Core/` | GPX parsing, distance maths, elevation profile, matching a GPS position to the route. No iOS dependencies. |
-| `iHike/Model/` | Route storage (Documents/Routes) and the GPS location tracker. |
+| `iHike/Model/` | Route storage (Application Support/Routes) and the GPS location tracker. |
 | `iHike/Views/` | SwiftUI screens and the Swift Charts elevation chart. |
 | `Config/Info.plist` | GPX file type registration (so "Open in iHike" works). |
 | `Tests/HikeCoreTests/` | Unit tests for `iHike/Core`. |

@@ -20,6 +20,15 @@ struct ElevationChartView: View {
 
     private var totalKm: Double { max(profile.totalDistance / 1000, 0.01) }
 
+    /// Names near either end of the route are drawn towards the middle of the
+    /// chart, so they aren't cut off at its edges.
+    private func labelPosition(for marker: ProfileMarker) -> AnnotationPosition {
+        let fraction = marker.distance / max(profile.totalDistance, 1)
+        if fraction > 0.85 { return .topLeading }
+        if fraction < 0.15 { return .topTrailing }
+        return .top
+    }
+
     var body: some View {
         let domain = yDomain
         Chart {
@@ -48,12 +57,16 @@ struct ElevationChartView: View {
                 )
                 .symbolSize(30)
                 .foregroundStyle(Color.brown)
-                .annotation(position: .top, spacing: 2,
+                .annotation(position: labelPosition(for: marker), spacing: 6,
                             overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                    // A faint backdrop keeps the name readable where the route line crosses it.
                     Text(marker.name)
                         .font(.system(size: 9, weight: .medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .padding(.horizontal, 2)
+                        .background(Color(uiColor: .systemBackground).opacity(0.75),
+                                    in: RoundedRectangle(cornerRadius: 3))
                 }
             }
 
@@ -78,7 +91,9 @@ struct ElevationChartView: View {
                 )
                 .symbolSize(160)
                 .foregroundStyle(Color.blue)
-                .annotation(position: .top, spacing: 4,
+                // Below the dot, inside the filled area, so it never covers the
+                // waypoint names, which sit above their points.
+                .annotation(position: .bottom, spacing: 6,
                             overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                     Text("You")
                         .font(.caption.bold())
