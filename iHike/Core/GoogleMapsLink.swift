@@ -88,9 +88,14 @@ enum GoogleMapsLink {
 
         let segments = components.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false)
             .map(String.init)
+        let queryItems = components.queryItems ?? []
+        // Links shared from the Google Maps app open as the older
+        // `maps?saddr=…&daddr=…&geocode=…&dirflg=w` form.
+        if queryItems.contains(where: { $0.name == "daddr" }) {
+            return try parseLegacyLink(queryItems)
+        }
         guard let dirIndex = segments.firstIndex(of: "dir") else { throw MapsLinkError.notDirections }
 
-        let queryItems = components.queryItems ?? []
         if queryItems.contains(where: { $0.name == "api" }) {
             return try parseAPILink(queryItems)
         }
@@ -157,6 +162,74 @@ enum GoogleMapsLink {
         let modes: [String: MapsTravelMode] = ["driving": .driving, "bicycling": .cycling,
                                                "walking": .walking, "transit": .transit]
         return MapsLinkRoute(stops: stops, travelMode: value("travelmode").flatMap { modes[$0.lowercased()] })
+    }
+
+    /// `maps?saddr=Start&daddr=Stop+to:Finish&geocode=<stop>;<stop>&dirflg=w`.
+    /// `geocode` holds one base64 entry per stop with its exact coordinate.
+    private static func parseLegacyLink(_ items: [URLQueryItem]) throws -> MapsLinkRoute {
+        func value(_ name: String) -> String {
+            (items.first { $0.name == name }?.value ?? "").replacingOccurrences(of: "+", with: " ")
+        }
+        func stop(_ text: String) -> MapsLinkStop {
+            let text = text.trimmingCharacters(in: .whitespaces)
+            if text.isEmpty { return MapsLinkStop() }
+            if let coordinate = coordinate(from: text) { return MapsLinkStop(query: nil, coordinate: coordinate) }
+            return MapsLinkStop(query: text, coordinate: nil)
+        }
+        let destinations = value("daddr").components(separatedBy: " to:").filter {
+            !$0.trimmingCharacters(in: .whitespaces).isEmpty
+        }
+        guard !destinations.isEmpty else { throw MapsLinkError.tooFewStops }
+        var stops = [stop(value("saddr"))] + destinations.map(stop)
+
+        let geocodes = value("geocode").components(separatedBy: ";")
+        if geocodes.count == stops.count {
+            for index in stops.indices {
+                if let coordinate = geocodeCoordinate(geocodes[index]) { stops[index].coordinate = coordinate }
+            }
+        }
+
+        let flags = value("dirflg")
+        let mode: MapsTravelMode? = flags.contains("w") ? .walking : flags.contains("b") ? .cycling
+            : flags.contains("r") ? .transit : flags.contains("d") ? .driving : nil
+        return MapsLinkRoute(stops: stops, travelMode: mode)
+    }
+
+    /// A `geocode` entry is a small base64url protobuf: field 2 is the latitude
+    /// and field 3 the longitude, both in millionths of a degree (fixed32).
+    private static func geocodeCoordinate(_ entry: String) -> Coordinate? {
+        var base64 = entry.trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: " ", with: "+") // a "+" in a query reads as a space
+            .replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while base64.count % 4 != 0 { base64 += "=" }
+        guard !entry.isEmpty, let data = Data(base64Encoded: base64) else { return nil }
+        let bytes = [UInt8](data)
+        var latitude: Int32?
+        var longitude: Int32?
+        var index = 0
+        while index < bytes.count {
+            let field = bytes[index] >> 3
+            let wireType = bytes[index] & 7
+            index += 1
+            switch wireType {
+            case 5: // fixed32
+                guard index + 4 <= bytes.count else { return nil }
+                let raw = UInt32(bytes[index]) | UInt32(bytes[index + 1]) << 8
+                    | UInt32(bytes[index + 2]) << 16 | UInt32(bytes[index + 3]) << 24
+                if field == 2 { latitude = Int32(bitPattern: raw) }
+                if field == 3 { longitude = Int32(bitPattern: raw) }
+                index += 4
+            case 1: // fixed64
+                index += 8
+            case 0: // varint
+                while index < bytes.count, bytes[index] & 0x80 != 0 { index += 1 }
+                index += 1
+            default:
+                index = bytes.count
+            }
+        }
+        guard let latitude, let longitude else { return nil }
+        return validCoordinate(latitude: Double(latitude) / 1e6, longitude: Double(longitude) / 1e6)
     }
 
     private static func decode(_ segment: String) -> String {
