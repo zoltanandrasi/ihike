@@ -15,7 +15,7 @@ struct RouteListView: View {
                     } description: {
                         Text("Import the GPX file of your hike to see its elevation profile.")
                     } actions: {
-                        Button("Import GPX") { showImporter = true }
+                        Button("Import GPX", action: presentImporter)
                             .buttonStyle(.borderedProminent)
                     }
                 } else {
@@ -34,7 +34,7 @@ struct RouteListView: View {
             .navigationTitle("iHike")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { showImporter = true } label: {
+                    Button(action: presentImporter) {
                         Label("Import GPX", systemImage: "plus")
                     }
                 }
@@ -43,10 +43,13 @@ struct RouteListView: View {
                 RouteDetailView(savedRoute: route)
             }
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.gpx, .xml]) { result in
+                showImporter = false
                 switch result {
                 case .success(let url): open(url)
                 case .failure(let error): store.importError = error.localizedDescription
                 }
+            } onCancellation: {
+                showImporter = false
             }
             // "Open in iHike" from the Files app, AirDrop, Mail, etc.
             .onOpenURL { url in open(url) }
@@ -69,6 +72,19 @@ struct RouteListView: View {
     private var showingError: Binding<Bool> {
         Binding(get: { store.importError != nil },
                 set: { if !$0 { store.importError = nil } })
+    }
+
+    /// Shows the file picker. When the picker is closed by swiping it down,
+    /// SwiftUI can leave `showImporter` stuck at `true`, so setting it to `true`
+    /// again changes nothing and the import buttons seem dead. If the flag is
+    /// still set, clear it first and present on the next run loop turn.
+    private func presentImporter() {
+        guard showImporter else {
+            showImporter = true
+            return
+        }
+        showImporter = false
+        DispatchQueue.main.async { showImporter = true }
     }
 
     private func open(_ url: URL) {
