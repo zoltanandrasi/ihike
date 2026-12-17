@@ -38,6 +38,26 @@ final class GoogleMapsLinkTests: XCTestCase {
         XCTAssertEqual(route.travelMode, .walking)
     }
 
+    /// What a maps.app.goo.gl link shared from the Google Maps iPhone app opens as.
+    func testLegacySaddrDaddrLink() throws {
+        let url = URL(string: "https://www.google.com/maps?geocode=Ff1l0wIdoTogASl9mr0Ko-FBRzEtb8f5vkFUig%3D%3D;FTps0wIdAFQgAQ%3D%3D&daddr=47.4102342,18.8958725&saddr=%C3%89rd,+PENNY+%C3%89rd+II,+Bajcsy-Zsilinszky+%C3%BAt-135&dirflg=wf&ftid=0x4741e1a30abd9a7d:0x8a5441bef9c76f2d&g_st=ic")!
+        let route = try GoogleMapsLink.parse(url)
+        XCTAssertEqual(route.stops.count, 2)
+        XCTAssertEqual(route.stops[0].query, "Érd, PENNY Érd II, Bajcsy-Zsilinszky út-135")
+        XCTAssertEqual(route.stops[0].coordinate, Coordinate(latitude: 47.408637, longitude: 18.889377))
+        XCTAssertEqual(route.stops[1].coordinate, Coordinate(latitude: 47.410234, longitude: 18.895872))
+        XCTAssertEqual(route.travelMode, .walking)
+    }
+
+    func testLegacyLinkWithSeveralDestinations() throws {
+        let url = URL(string: "https://maps.google.com/maps?saddr=47.1,19.1&daddr=Dobog%C3%B3k%C5%91+to:47.3,19.3")!
+        let route = try GoogleMapsLink.parse(url)
+        XCTAssertEqual(route.stops.count, 3)
+        XCTAssertEqual(route.stops[1].query, "Dobogókő")
+        XCTAssertEqual(route.stops[2].coordinate, Coordinate(latitude: 47.3, longitude: 19.3))
+        XCTAssertNil(route.travelMode)
+    }
+
     func testRejectsPlaceAndOtherLinks() {
         XCTAssertThrowsError(try GoogleMapsLink.parse(URL(string: "https://www.google.com/maps/place/Dobog%C3%B3k%C5%91/@47.7,18.9,12z")!)) {
             XCTAssertEqual($0 as? MapsLinkError, .notDirections)
