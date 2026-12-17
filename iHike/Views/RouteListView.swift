@@ -42,10 +42,11 @@ struct RouteListView: View {
             .navigationDestination(for: SavedRoute.self) { route in
                 RouteDetailView(savedRoute: route)
             }
-            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.gpx, .xml]) { result in
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.gpx, .xml],
+                          allowsMultipleSelection: false) { result in
                 showImporter = false
                 switch result {
-                case .success(let url): open(url)
+                case .success(let urls): if let url = urls.first { open(url) }
                 case .failure(let error): store.importError = error.localizedDescription
                 }
             } onCancellation: {
