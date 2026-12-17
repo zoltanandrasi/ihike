@@ -28,4 +28,25 @@ enum Geo {
         let y = (point.latitude - origin.latitude) * metresPerDegree
         return (x, y)
     }
+
+    /// Adds points along straight stretches so no two neighbours are more than
+    /// `maxSpacing` metres apart. The original points are all kept.
+    static func densified(_ points: [Coordinate], maxSpacing: Double) -> [Coordinate] {
+        guard maxSpacing > 0, var previous = points.first else { return points }
+        var result = [previous]
+        for point in points.dropFirst() {
+            let gap = distance(previous, point)
+            let pieces = Int((gap / maxSpacing).rounded(.up))
+            if pieces > 1 {
+                for step in 1..<pieces {
+                    let t = Double(step) / Double(pieces)
+                    result.append(Coordinate(latitude: previous.latitude + (point.latitude - previous.latitude) * t,
+                                             longitude: previous.longitude + (point.longitude - previous.longitude) * t))
+                }
+            }
+            if gap > 0 { result.append(point) }
+            previous = point
+        }
+        return result
+    }
 }

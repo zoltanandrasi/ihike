@@ -8,6 +8,18 @@ elevation profile, and see where you are on that profile while you walk.
 - **Import GPX files** with the + button, or open a `.gpx` file in iHike from
   the Files app, AirDrop or Mail ("Share › iHike"). Imported routes are kept in
   the app and listed on the start screen (swipe left to delete).
+- **Import a Google Maps directions link** (+ › *Import Google Maps link*,
+  then paste the link from Google Maps' *Share › Copy link*). Short
+  `maps.app.goo.gl` links work too. The link only holds the stops, not
+  Google's path, so iHike rebuilds the path between the stops with Apple Maps
+  walking directions (it can differ from what Google showed; add more stops in
+  Google Maps to pin it to a trail) and gets the elevations from the
+  [Open-Meteo](https://open-meteo.com/en/docs/elevation-api) terrain model.
+  The result is saved as a GPX route like any other. Needs an internet
+  connection while importing. Links that use "Your location" as a stop can't
+  be imported, because that position isn't in the link.
+  *From the share sheet:* make a Shortcut that receives URLs from the share
+  sheet, URL-encodes the input and opens `ihike://import?url=<encoded link>`.
 - **Elevation profile** of the route: elevation over distance, with the GPX
   waypoints (stamping points, peaks, springs…) marked on it. Drag a finger over
   the chart to read the distance and elevation at any point.
@@ -54,10 +66,10 @@ near the route.
 
 | Path | What's in it |
 | --- | --- |
-| `iHike/Core/` | GPX parsing, distance maths, elevation profile, matching a GPS position to the route. No iOS dependencies. |
-| `iHike/Model/` | Route storage (Application Support/Routes) and the GPS location tracker. |
+| `iHike/Core/` | GPX parsing and writing, Google Maps link parsing, distance maths, elevation profile, matching a GPS position to the route. No iOS dependencies. |
+| `iHike/Model/` | Route storage (Application Support/Routes), rebuilding routes from Google Maps links, and the GPS location tracker. |
 | `iHike/Views/` | SwiftUI screens and the Swift Charts elevation chart. |
-| `Config/Info.plist` | GPX file type registration (so "Open in iHike" works). |
+| `Config/Info.plist` | GPX file type registration (so "Open in iHike" works) and the `ihike://` link scheme. |
 | `Tests/HikeCoreTests/` | Unit tests for `iHike/Core`. |
 | `Samples/` | A synthetic sample route for testing. |
 
