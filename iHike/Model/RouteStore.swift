@@ -38,6 +38,8 @@ final class RouteStore {
     private(set) var routes: [SavedRoute] = []
     private(set) var isImporting = false
     var importError: String?
+    /// Shown once after a route was rebuilt from a Google Maps link.
+    var importNotice: String?
 
     private let directory: URL
 
@@ -70,6 +72,34 @@ final class RouteStore {
                 try Self.copyValidGPX(from: source, into: directory)
             }.value
             reload()
+            return SavedRoute(url: destination)
+        } catch {
+            importError = error.localizedDescription
+            return nil
+        }
+    }
+
+    /// Rebuilds a route from a Google Maps directions link (see `MapsLinkImporter`)
+    /// and saves it as a GPX file, like an imported one.
+    func importMapsLink(_ text: String) async -> SavedRoute? {
+        isImporting = true
+        defer { isImporting = false }
+        let directory = directory
+        do {
+            let result = try await MapsLinkImporter.importRoute(from: text)
+            let destination = try await Task.detached(priority: .userInitiated) {
+                let url = Self.uniqueURL(for: Self.sanitized(result.route.name ?? "Route"), in: directory)
+                try GPXWriter.data(for: result.route).write(to: url, options: .atomic)
+                return url
+            }.value
+            reload()
+            var notice = "The path between the stops was drawn with Apple Maps walking directions, so it can differ from the one Google Maps showed."
+            if result.straightLegs == 1 {
+                notice += " Apple Maps found no footpath for one leg, so it is drawn as a straight line."
+            } else if result.straightLegs > 1 {
+                notice += " Apple Maps found no footpath for \(result.straightLegs) legs, so they are drawn as straight lines."
+            }
+            importNotice = notice
             return SavedRoute(url: destination)
         } catch {
             importError = error.localizedDescription

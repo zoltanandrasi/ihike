@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct RouteListView: View {
     @Environment(RouteStore.self) private var store
     @State private var showImporter = false
+    @State private var showLinkImport = false
     @State private var path: [SavedRoute] = []
 
     var body: some View {
@@ -13,10 +14,11 @@ struct RouteListView: View {
                     ContentUnavailableView {
                         Label("No routes yet", systemImage: "mountain.2")
                     } description: {
-                        Text("Import the GPX file of your hike to see its elevation profile.")
+                        Text("Import the GPX file of your hike, or a Google Maps directions link, to see its elevation profile.")
                     } actions: {
                         Button("Import GPX", action: presentImporter)
                             .buttonStyle(.borderedProminent)
+                        Button("Import Google Maps link") { showLinkImport = true }
                     }
                 } else {
                     List {
@@ -34,8 +36,15 @@ struct RouteListView: View {
             .navigationTitle("iHike")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button(action: presentImporter) {
-                        Label("Import GPX", systemImage: "plus")
+                    Menu {
+                        Button(action: presentImporter) {
+                            Label("Import GPX file", systemImage: "doc")
+                        }
+                        Button { showLinkImport = true } label: {
+                            Label("Import Google Maps link", systemImage: "link")
+                        }
+                    } label: {
+                        Label("Import", systemImage: "plus")
                     }
                 }
             }
@@ -52,8 +61,12 @@ struct RouteListView: View {
             } onCancellation: {
                 showImporter = false
             }
-            // "Open in iHike" from the Files app, AirDrop, Mail, etc.
-            .onOpenURL { url in open(url) }
+            .sheet(isPresented: $showLinkImport) {
+                LinkImportView { link in importLink(link) }
+            }
+            // "Open in iHike" from the Files app, AirDrop, Mail, etc., and
+            // ihike://import?url=<Google Maps link> (e.g. from a Shortcut in the share sheet).
+            .onOpenURL { url in handleOpenURL(url) }
             .overlay {
                 if store.isImporting {
                     ProgressView("Importing route…")
@@ -62,10 +75,15 @@ struct RouteListView: View {
                 }
             }
             .disabled(store.isImporting)
-            .alert("Couldn't import the file", isPresented: showingError) {
+            .alert("Couldn't import the route", isPresented: showingError) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(store.importError ?? "")
+            }
+            .alert("Route imported", isPresented: showingNotice) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(store.importNotice ?? "")
             }
         }
     }
@@ -73,6 +91,11 @@ struct RouteListView: View {
     private var showingError: Binding<Bool> {
         Binding(get: { store.importError != nil },
                 set: { if !$0 { store.importError = nil } })
+    }
+
+    private var showingNotice: Binding<Bool> {
+        Binding(get: { store.importNotice != nil && store.importError == nil },
+                set: { if !$0 { store.importNotice = nil } })
     }
 
     /// Shows the file picker. When the picker is closed by swiping it down,
@@ -86,6 +109,27 @@ struct RouteListView: View {
         }
         showImporter = false
         DispatchQueue.main.async { showImporter = true }
+    }
+
+    private func handleOpenURL(_ url: URL) {
+        switch url.scheme?.lowercased() {
+        case "ihike":
+            let link = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first { $0.name == "url" || $0.name == "link" }?.value
+            if let link { importLink(link) }
+        case "http", "https":
+            importLink(url.absoluteString)
+        default:
+            open(url)
+        }
+    }
+
+    private func importLink(_ text: String) {
+        Task {
+            if let route = await store.importMapsLink(text) {
+                path = [route]
+            }
+        }
     }
 
     private func open(_ url: URL) {
